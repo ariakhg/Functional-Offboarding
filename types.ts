@@ -9,7 +9,9 @@ export interface KnowledgeGap {
 
 export interface InterviewAnswer {
   gapId: string;
-  content: string;
+  content: string; // This will hold the transcript
+  videoUrl?: string; // Blob URL for playback
+  isTranscribing?: boolean;
   lastUpdated: number;
 }
 

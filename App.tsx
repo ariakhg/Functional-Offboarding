@@ -4,7 +4,7 @@ import { generateGaps, generateFinalHandover } from './services/gemini';
 import WelcomeScreen from './components/WelcomeScreen';
 import QuestionCard from './components/QuestionCard';
 import ProgressBar from './components/ProgressBar';
-import { ChevronLeft, ChevronRight, Check, FileText, LayoutDashboard, LogOut, User } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Check, FileText, LayoutDashboard, LogOut, User, Video } from 'lucide-react';
 
 export default function App() {
   const [appState, setAppState] = useState<AppState>(AppState.WELCOME);
@@ -40,7 +40,7 @@ export default function App() {
     }
   };
 
-  const handleAnswerUpdate = useCallback((text: string) => {
+  const handleAnswerUpdate = useCallback((data: Partial<InterviewAnswer>) => {
     setIsSavingAnswer(true);
     const gapId = gaps[currentGapIndex].id;
     
@@ -48,13 +48,13 @@ export default function App() {
       ...prev,
       [gapId]: {
         gapId,
-        content: text,
+        content: data.content || prev[gapId]?.content || "",
+        videoUrl: data.videoUrl !== undefined ? data.videoUrl : prev[gapId]?.videoUrl,
         lastUpdated: Date.now()
       }
     }));
 
-    // Debounce 'saved' visual state
-    setTimeout(() => setIsSavingAnswer(false), 800);
+    setTimeout(() => setIsSavingAnswer(false), 600);
   }, [gaps, currentGapIndex]);
 
   const handleNext = () => {
@@ -145,51 +145,52 @@ export default function App() {
   // --- Interview View ---
   
   const currentGap = gaps[currentGapIndex];
-  const currentAnswer = answers[currentGap.id]?.content || "";
+  const currentAnswerData = answers[currentGap.id];
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row">
+    <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row overflow-hidden">
       
       {/* Sidebar (Navigation) */}
-      <aside className="w-full md:w-80 bg-white border-r border-slate-200 flex flex-col h-auto md:h-screen sticky top-0 z-10">
+      <aside className="w-full md:w-80 bg-white border-r border-slate-200 flex flex-col h-auto md:h-screen sticky top-0 z-20">
         <div className="p-6 border-b border-slate-100">
           <div className="flex items-center gap-2 text-indigo-600 font-bold mb-1">
-            <LayoutDashboard size={20} />
-            <span>OffboardFlow</span>
+            <div className="p-1 bg-indigo-100 rounded">
+                <Video size={18} />
+            </div>
+            <span>OffboardFlow <span className="text-xs font-normal text-indigo-400 uppercase">Video</span></span>
           </div>
-          <div className="text-xs text-slate-400">Interactive Session</div>
         </div>
         
         <div className="p-4 flex-1 overflow-y-auto">
             <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4 px-2">
-                Identified Gaps
+                Interview Topics
             </div>
             <div className="space-y-1">
                 {gaps.map((g, idx) => {
                     const isActive = idx === currentGapIndex;
-                    const hasAnswer = !!answers[g.id]?.content;
+                    const hasVideo = !!answers[g.id]?.videoUrl;
                     return (
                         <button
                             key={g.id}
                             onClick={() => setCurrentGapIndex(idx)}
                             className={`w-full text-left px-3 py-3 rounded-lg text-sm transition-colors flex items-center gap-3
                                 ${isActive 
-                                    ? 'bg-indigo-50 text-indigo-700 font-medium' 
+                                    ? 'bg-indigo-50 text-indigo-700 font-medium ring-1 ring-indigo-100' 
                                     : 'text-slate-600 hover:bg-slate-50'}
                             `}
                         >
-                            <div className={`w-2 h-2 rounded-full shrink-0 ${isActive ? 'bg-indigo-500' : (hasAnswer ? 'bg-emerald-400' : 'bg-slate-300')}`} />
+                            <div className={`w-2 h-2 rounded-full shrink-0 transition-colors ${isActive ? 'bg-indigo-500' : (hasVideo ? 'bg-emerald-400' : 'bg-slate-300')}`} />
                             <span className="truncate">{g.title}</span>
-                            {hasAnswer && <Check size={14} className="ml-auto text-emerald-500" />}
+                            {hasVideo && <Check size={14} className="ml-auto text-emerald-500" />}
                         </button>
                     )
                 })}
             </div>
         </div>
 
-        <div className="p-4 border-t border-slate-100 bg-slate-50">
+        <div className="p-4 border-t border-slate-100 bg-slate-50 mt-auto">
             <div className="flex items-center gap-3 mb-2">
-                <div className="w-8 h-8 bg-slate-200 rounded-full flex items-center justify-center text-slate-500">
+                <div className="w-8 h-8 bg-white border border-slate-200 rounded-full flex items-center justify-center text-slate-500 shadow-sm">
                     <User size={16} />
                 </div>
                 <div className="overflow-hidden">
@@ -204,48 +205,49 @@ export default function App() {
       </aside>
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col max-w-5xl mx-auto w-full p-4 md:p-8 lg:p-12 h-screen overflow-y-auto">
+      <main className="flex-1 flex flex-col w-full h-screen relative">
         
-        <div className="w-full max-w-3xl mx-auto flex-1 flex flex-col">
-            <ProgressBar current={currentGapIndex + 1} total={gaps.length} />
-            
-            <div className="flex-1 min-h-0">
-                <QuestionCard 
-                    gap={currentGap} 
-                    initialAnswer={currentAnswer}
-                    onAnswerChange={handleAnswerUpdate}
-                    isSaving={isSavingAnswer}
-                />
-            </div>
+        <div className="flex-1 overflow-y-auto">
+            <div className="max-w-6xl mx-auto p-4 md:p-8 lg:p-12 flex flex-col min-h-full">
+                <ProgressBar current={currentGapIndex + 1} total={gaps.length} />
+                
+                <div className="flex-1">
+                    <QuestionCard 
+                        gap={currentGap} 
+                        answerData={currentAnswerData}
+                        onAnswerUpdate={handleAnswerUpdate}
+                        isSaving={isSavingAnswer}
+                    />
+                </div>
 
-            {/* Navigation Footer */}
-            <div className="mt-8 flex items-center justify-between">
-                <button
-                    onClick={handlePrev}
-                    disabled={currentGapIndex === 0}
-                    className="flex items-center gap-2 px-6 py-3 rounded-lg text-slate-600 font-medium hover:bg-white hover:shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-                >
-                    <ChevronLeft size={20} /> Previous
-                </button>
-
-                <div className="flex gap-3">
-                    <button 
-                        onClick={handleNext} // Use Next logic for skip too
-                        className="px-6 py-3 rounded-lg text-slate-500 hover:text-slate-700 font-medium hover:bg-slate-100 transition-all"
-                    >
-                        Skip for now
-                    </button>
+                {/* Navigation Footer */}
+                <div className="mt-8 flex items-center justify-between bg-slate-50/80 backdrop-blur-sm sticky bottom-0 py-4">
                     <button
-                        onClick={handleNext}
-                        className="flex items-center gap-2 px-8 py-3 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700 shadow-md hover:shadow-lg transition-all"
+                        onClick={handlePrev}
+                        disabled={currentGapIndex === 0}
+                        className="flex items-center gap-2 px-6 py-3 rounded-lg text-slate-600 font-medium hover:bg-white hover:shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                     >
-                        {currentGapIndex === gaps.length - 1 ? 'Complete Interview' : 'Next Question'} 
-                        <ChevronRight size={20} />
+                        <ChevronLeft size={20} /> Previous
                     </button>
+
+                    <div className="flex gap-3">
+                        <button 
+                            onClick={handleNext}
+                            className="px-6 py-3 rounded-lg text-slate-500 hover:text-slate-700 font-medium hover:bg-slate-100 transition-all"
+                        >
+                            Skip for now
+                        </button>
+                        <button
+                            onClick={handleNext}
+                            className="flex items-center gap-2 px-8 py-3 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700 shadow-md hover:shadow-lg transition-all"
+                        >
+                            {currentGapIndex === gaps.length - 1 ? 'Complete Interview' : 'Next Question'} 
+                            <ChevronRight size={20} />
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
-
       </main>
     </div>
   );

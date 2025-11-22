@@ -1,40 +1,77 @@
 import React, { useState, useEffect } from 'react';
-import { KnowledgeGap } from '../types';
-import VoiceInput from './VoiceInput';
-import { AlertTriangle, Lightbulb, CheckCircle2 } from 'lucide-react';
+import { KnowledgeGap, InterviewAnswer } from '../types';
+import VideoRecorder from './VideoRecorder';
+import { transcribeVideo } from '../services/gemini';
+import { AlertTriangle, Lightbulb, CheckCircle2, FileText, Sparkles } from 'lucide-react';
 
 interface QuestionCardProps {
   gap: KnowledgeGap;
-  initialAnswer: string;
-  onAnswerChange: (text: string) => void;
+  answerData?: InterviewAnswer;
+  onAnswerUpdate: (data: Partial<InterviewAnswer>) => void;
   isSaving: boolean;
 }
 
-const QuestionCard: React.FC<QuestionCardProps> = ({ gap, initialAnswer, onAnswerChange, isSaving }) => {
-  const [localAnswer, setLocalAnswer] = useState(initialAnswer);
-  const [isRecording, setIsRecording] = useState(false);
+const QuestionCard: React.FC<QuestionCardProps> = ({ gap, answerData, onAnswerUpdate, isSaving }) => {
+  const [transcript, setTranscript] = useState(answerData?.content || "");
+  const [videoUrl, setVideoUrl] = useState<string | undefined>(answerData?.videoUrl);
+  const [isTranscribing, setIsTranscribing] = useState(false);
 
-  // Update local state if prop changes (e.g., navigation)
+  // Sync state when props change (navigation)
   useEffect(() => {
-    setLocalAnswer(initialAnswer);
-  }, [initialAnswer]);
+    setTranscript(answerData?.content || "");
+    setVideoUrl(answerData?.videoUrl);
+  }, [answerData, gap.id]);
 
-  const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const val = e.target.value;
-    setLocalAnswer(val);
-    onAnswerChange(val);
+  const handleRecordingComplete = async (blob: Blob) => {
+    // 1. Create URL for immediate playback
+    const url = URL.createObjectURL(blob);
+    setVideoUrl(url);
+    
+    // 2. Update Parent State (Video saved)
+    onAnswerUpdate({
+        videoUrl: url,
+        content: "", // Clear old transcript
+        isTranscribing: true
+    });
+
+    // 3. Trigger AI Transcription
+    setIsTranscribing(true);
+    try {
+        const text = await transcribeVideo(blob);
+        setTranscript(text);
+        onAnswerUpdate({
+            content: text,
+            isTranscribing: false
+        });
+    } catch (e) {
+        console.error(e);
+        setIsTranscribing(false);
+    } finally {
+        setIsTranscribing(false);
+    }
   };
 
-  const handleVoiceAppend = (text: string) => {
-    const newValue = localAnswer + text;
-    setLocalAnswer(newValue);
-    onAnswerChange(newValue);
+  // Handle manual edits to transcript
+  const handleTranscriptChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    setTranscript(e.target.value);
+    onAnswerUpdate({ content: e.target.value });
   };
+
+  // Handle Retake (clearing)
+  const handleRetake = (blob: Blob) => {
+      if (blob.size === 0) {
+          setVideoUrl(undefined);
+          setTranscript("");
+          onAnswerUpdate({ videoUrl: undefined, content: "" });
+      } else {
+          handleRecordingComplete(blob);
+      }
+  }
 
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col h-full">
       {/* Card Header - Gap Context */}
-      <div className="bg-slate-50 p-6 border-b border-slate-100">
+      <div className="bg-slate-50 px-6 py-4 border-b border-slate-100">
         <div className="flex items-start gap-3">
             <div className="bg-amber-100 p-2 rounded-lg text-amber-600 mt-1 shrink-0">
                 <AlertTriangle size={20} />
@@ -46,67 +83,71 @@ const QuestionCard: React.FC<QuestionCardProps> = ({ gap, initialAnswer, onAnswe
         </div>
       </div>
 
-      {/* Main Content */}
-      <div className="p-6 md:p-8 flex-1 flex flex-col gap-6">
-        
-        {/* Questions Section */}
-        <div className="space-y-6">
-            <div>
-                <label className="block text-xs font-bold text-slate-400 uppercase tracking-wide mb-2">Primary Question</label>
-                <p className="text-xl font-medium text-slate-800 leading-snug">{gap.primaryQuestion}</p>
-            </div>
+      {/* Main Content Grid */}
+      <div className="flex-1 overflow-y-auto p-6 md:p-8">
+        <div className="grid grid-cols-1 lg:grid-cols-5 gap-8 h-full">
+            
+            {/* Left Col: Question & Hints */}
+            <div className="lg:col-span-2 space-y-6">
+                <div>
+                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wide mb-2">Primary Question</label>
+                    <p className="text-xl font-medium text-slate-800 leading-snug">{gap.primaryQuestion}</p>
+                </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="bg-indigo-50 p-4 rounded-lg border border-indigo-100">
-                    <div className="flex items-center gap-2 mb-2 text-indigo-700 text-sm font-semibold">
-                        <Lightbulb size={16} />
-                        <span>Memory Trigger</span>
+                <div className="space-y-4">
+                    <div className="bg-indigo-50 p-4 rounded-lg border border-indigo-100">
+                        <div className="flex items-center gap-2 mb-2 text-indigo-700 text-sm font-semibold">
+                            <Lightbulb size={16} />
+                            <span>Memory Trigger</span>
+                        </div>
+                        <p className="text-indigo-900 text-sm leading-relaxed">{gap.memoryPrompt}</p>
                     </div>
-                    <p className="text-indigo-900 text-sm">{gap.memoryPrompt}</p>
-                </div>
-                <div className="bg-slate-50 p-4 rounded-lg border border-slate-100">
-                     <div className="text-slate-500 text-xs font-bold uppercase mb-2">Follow Up</div>
-                     <p className="text-slate-700 text-sm">{gap.followUpQuestion}</p>
+                    <div className="bg-slate-50 p-4 rounded-lg border border-slate-100">
+                        <div className="text-slate-500 text-xs font-bold uppercase mb-2">Follow Up</div>
+                        <p className="text-slate-700 text-sm leading-relaxed">{gap.followUpQuestion}</p>
+                    </div>
                 </div>
             </div>
-        </div>
 
-        {/* Input Area */}
-        <div className="relative flex-1 min-h-[200px] flex flex-col">
-             <label className="block text-xs font-bold text-slate-400 uppercase tracking-wide mb-2">Your Answer</label>
-             <div className="relative flex-1">
-                <textarea
-                    className={`w-full h-full p-4 pr-12 bg-white border rounded-lg resize-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none transition-all text-slate-700 leading-relaxed
-                    ${isRecording ? 'border-red-300 ring-2 ring-red-100' : 'border-slate-200'}`}
-                    placeholder="Type your answer here, or use the microphone to speak..."
-                    value={localAnswer}
-                    onChange={handleChange}
-                />
-                <div className="absolute bottom-4 right-4">
-                    <VoiceInput 
-                        onTranscript={handleVoiceAppend} 
-                        isRecording={isRecording} 
-                        setIsRecording={setIsRecording} 
+            {/* Right Col: Video Interaction */}
+            <div className="lg:col-span-3 flex flex-col gap-4">
+                 <label className="block text-xs font-bold text-slate-400 uppercase tracking-wide">Video Answer</label>
+                 
+                 <VideoRecorder 
+                    onRecordingComplete={handleRetake}
+                    videoUrl={videoUrl}
+                 />
+
+                 {/* Transcript Section */}
+                 <div className="flex-1 flex flex-col mt-2">
+                    <div className="flex items-center justify-between mb-2">
+                        <label className="flex items-center gap-2 text-xs font-bold text-slate-400 uppercase tracking-wide">
+                            <FileText size={14} />
+                            AI Transcript
+                        </label>
+                        {isTranscribing && (
+                            <span className="text-xs text-indigo-600 flex items-center gap-1 animate-pulse">
+                                <Sparkles size={12} /> Transcribing audio...
+                            </span>
+                        )}
+                        {!isTranscribing && transcript && (
+                             <span className="text-xs text-emerald-600 flex items-center gap-1">
+                                <CheckCircle2 size={12} /> Auto-saved
+                             </span>
+                        )}
+                    </div>
+                    
+                    <textarea
+                        className={`w-full flex-1 min-h-[120px] p-4 text-sm bg-slate-50 border rounded-lg resize-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none transition-all text-slate-700 leading-relaxed
+                        ${isTranscribing ? 'opacity-50' : 'opacity-100'}`}
+                        placeholder={videoUrl ? "Processing audio..." : "Record a video to generate a transcript automatically. You can edit this text later."}
+                        value={transcript}
+                        onChange={handleTranscriptChange}
+                        readOnly={isTranscribing}
                     />
-                </div>
-             </div>
+                 </div>
+            </div>
         </div>
-        
-        {/* Footer Status */}
-        <div className="flex justify-end items-center h-6">
-            {isSaving ? (
-                <span className="text-xs text-slate-400 italic flex items-center gap-1">
-                    Saving...
-                </span>
-            ) : (
-                localAnswer.length > 5 && (
-                    <span className="text-xs text-emerald-600 font-medium flex items-center gap-1">
-                        <CheckCircle2 size={12} /> Saved
-                    </span>
-                )
-            )}
-        </div>
-
       </div>
     </div>
   );
